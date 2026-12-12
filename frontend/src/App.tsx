@@ -25,7 +25,7 @@ function App() {
     users: [],
     orders: [],
     order_items: [],
-    returns: []
+    support_cases: []
   });
 
   useEffect(() => {
@@ -66,7 +66,7 @@ function App() {
               <Table name='Order Items' rows={tables.order_items} />
             </div>
             <div className='my-2'>
-              <Table name='Returns' rows={tables.returns} />
+              <Table name='Support Cases' rows={tables.support_cases} />
             </div>
           </section>
         </div>) :
