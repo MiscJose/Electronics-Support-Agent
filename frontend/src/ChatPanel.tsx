@@ -102,10 +102,13 @@ export function ChatPanel({onReturnFinalized, onBackendError} : ChatPanelProps){
     }
 
 
+    // An error shows under the chat whose control was used.
+    const errorLine = errorText && <p className="text-red-600 py-2">{errorText}</p>
+
     return (
 
         <div className="max-w-3/5 mx-auto">
-            <div className="py-4">
+            <div className="py-4" aria-label="Manager chat" role="region">
                 <h2 className="text-xl py-2">Manager Chat</h2>
                 <ul className="flex flex-col gap-2 px-4 py-4 h-50 overflow-y-auto bg-slate-800">
                     {manager_channel_messages.map((message, index) =>
@@ -116,9 +119,17 @@ export function ChatPanel({onReturnFinalized, onBackendError} : ChatPanelProps){
                             `} key={index}>{message.content}</li>
                     )}
                 </ul>
+                {pending?.channel === "manager" && pending.choices && (
+                    <div className="flex justify-end gap-2 px-2 py-4 bg-slate-800">
+                        {pending.choices.map(choice =>
+                            <button key={choice.value} disabled={isSending} onClick={() => sendAnswer(choice.value)} className="bg-white px-1 rounded-lg hover:bg-blue-400 disabled:opacity-50">{choice.label}</button>
+                        )}
+                    </div>
+                )}
+                {pending?.channel === "manager" && errorLine}
             </div>
 
-            <div className="py-4">
+            <div className="py-4" aria-label="Customer chat" role="region">
                 <h2 className="text-xl py-2">Customer Chat</h2>
                 <ul className="flex flex-col gap-2 px-4 py-4 h-70 overflow-y-auto bg-slate-800">
                     {customer_channel_messages.map((message, index) =>
@@ -129,30 +140,19 @@ export function ChatPanel({onReturnFinalized, onBackendError} : ChatPanelProps){
                             `} key={index}>{message.content}</li>
                     )}
                 </ul>
-            </div>
-
-                        {isComplete ? (
-            <p className="text-emerald-600 text-xl py-6">Thank you for using this demo!</p>
-            ) : (
-            <div>
-                <h2 className="text-xl py-2"> Manager / Customer Response</h2>
-                <div className="flex justify-end px-2 py-4 bg-slate-800">
-                    {pending?.channel === "manager" && pending.choices ? (
-                        <div className="flex gap-2">
-                            {pending.choices.map(choice =>
-                                <button key={choice.value} disabled={isSending} onClick={() => sendAnswer(choice.value)} className="bg-white px-1 rounded-lg hover:bg-blue-400 disabled:opacity-50">{choice.label}</button>
-                            )}
-                        </div>
-                    ) : (
+                {pending?.channel === "customer" && (
+                    <div className="flex justify-end px-2 py-4 bg-slate-800">
                         <form className="flex gap-2" onSubmit={handleFormSubmit}>
                             <input className="bg-white" onChange={handleInputChange} value={inputValue} disabled={isSending} type="text" />
                             <button disabled={isSending} className="bg-white px-1 rounded-lg hover:bg-blue-400 disabled:opacity-50">Submit</button>
                         </form>
-                    )}
-                </div>
-                {errorText && <p className="text-red-600 py-2">{errorText}</p>}
+                    </div>
+                )}
+                {pending?.channel === "manager" && <p className="text-slate-500 py-2">Waiting for the manager's decision.</p>}
+                {pending?.channel !== "manager" && errorLine}
             </div>
-            )}
+
+            {isComplete && <p className="text-emerald-600 text-xl py-6">Thank you for using this demo!</p>}
         </div>
 
     )
