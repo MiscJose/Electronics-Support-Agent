@@ -1,4 +1,6 @@
 # Standard library
+import hmac
+import logging
 import os
 from contextlib import asynccontextmanager
 from uuid import uuid4
@@ -6,9 +8,10 @@ from uuid import uuid4
 # Third-party
 from fastapi import FastAPI, Request, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 import psycopg2
+from langchain.messages import AIMessage
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
 
@@ -18,10 +21,50 @@ from graph.build_graph import builder
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
+# Only messages tagged with one of these channels reach the UI: tool calls and manual text stay inside.
+VISIBLE_CHANNELS = {"customer", "manager"}
+
 
 class ResumeRequest(BaseModel):
     thread_id: str
-    customer_answer: str
+    # Also carries the manager's choice. The upper limit is a guess.
+    customer_answer: str = Field(min_length=1, max_length=2000)
+
+
+def build_response(thread_id, result):
+    """One response shape for start and resume: visible messages, the pending question (if any), and whether the run is over."""
+    messages = result["messages"]
+    interrupts = result.get("__interrupt__")
+    pending = None
+    if interrupts:
+        value = interrupts[0].value
+        pending = {
+            "question": value["question"],
+            "channel": value["additional_kwargs"]["channel"],
+            "choices": value.get("choices"),
+            "error": value.get("error"),
+        }
+        # The last message can be the tool call that asked this question. The pending question replaces it, so it shows once.
+        if messages and isinstance(messages[-1], AIMessage) and messages[-1].tool_calls:
+            messages = messages[:-1]
+    visible = [
+        {"type": m.type, "content": m.content, "channel": m.additional_kwargs["channel"]}
+        for m in messages
+        if m.additional_kwargs.get("channel") in VISIBLE_CHANNELS
+    ]
+    return {"thread_id": thread_id, "messages": visible, "pending": pending, "complete": pending is None}
+
+
+async def run_graph(graph, graph_input, thread_id):
+    try:
+        result = await graph.ainvoke(graph_input, {"configurable": {"thread_id": thread_id}})
+    except Exception:
+        # Log the details here. The caller gets a generic message.
+        logger.exception("graph run failed for thread %s", thread_id)
+        raise HTTPException(status_code=500, detail="Something went wrong. Please try again.")
+    return build_response(thread_id, result)
 
 
 @asynccontextmanager
@@ -48,32 +91,25 @@ async def health_check():
 
 @app.post("/returns/start")
 async def start_conversation(req: Request):
-    try:
-        thread_id = str(uuid4())
-        # thread_id = 'state-0'
-        config = {"configurable": {"thread_id": thread_id}}
-        result = await req.app.state.graph.ainvoke(default_support_state.copy(), config)
-        return {
-            "thread_id": thread_id, 
-            "question": result['__interrupt__'][0].value["question"], 
-            "additional_kwargs": result['__interrupt__'][0].value["additional_kwargs"]
-        }
-    except Exception as e:
-        return {"Error": str(e)}
+    thread_id = str(uuid4())
+    return await run_graph(req.app.state.graph, default_support_state.copy(), thread_id)
 
 @app.post("/returns/resume")
 async def resume_conversation(request: ResumeRequest, req: Request):
-    try:
-        resume_command = Command(resume=request.customer_answer)
-        config = {"configurable": {"thread_id": request.thread_id}}
-        result = await req.app.state.graph.ainvoke(resume_command, config)
-        return {"thread_id": request.thread_id, "result": result}
-    except Exception as e:
-        return {"Error": str(e)}
+    graph = req.app.state.graph
+    snapshot = await graph.aget_state({"configurable": {"thread_id": request.thread_id}})
+    if not snapshot.values:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    # After a question is asked a second time inside one node, `next` can be empty while the interrupt is still pending.
+    if not (snapshot.next or snapshot.interrupts):
+        raise HTTPException(status_code=409, detail="This conversation is already finished.")
+    return await run_graph(graph, Command(resume=request.customer_answer), request.thread_id)
 
 @app.post("/admin/reset-demo")
 async def reset_demo(x_reset_secret: str = Header(None)):
-    if x_reset_secret != os.getenv("RESET_SECRET"):
+    secret = os.getenv("RESET_SECRET")
+    # Fail closed: with no secret configured, nobody can reset.
+    if not secret or not hmac.compare_digest((x_reset_secret or "").encode(), secret.encode()):
         raise HTTPException(status_code=401, detail="Unauthorized")
     else:
         conn, cur = None, None
@@ -81,7 +117,8 @@ async def reset_demo(x_reset_secret: str = Header(None)):
             conn = psycopg2.connect(os.getenv("DATABASE_URL"))
             cur = conn.cursor()
 
-            truncate_query = "TRUNCATE returns RESTART IDENTITY CASCADE;"
+            # Only the cases are cleared. manual_sections is kept: rebuilding it needs the embedding API.
+            truncate_query = "TRUNCATE support_cases RESTART IDENTITY;"
             with open("./reset/re_seed.sql", 'r', encoding='utf-8') as f:
                 re_seed_query =  f.read()
 
@@ -91,8 +128,9 @@ async def reset_demo(x_reset_secret: str = Header(None)):
 
             return {"Status": "Reset Complete"}
         
-        except psycopg2.Error as e:
-            return {"Error": str(e)}
+        except psycopg2.Error:
+            logger.exception("reset failed")
+            raise HTTPException(status_code=500, detail="Reset failed.")
         finally:
             if cur:
                 cur.close()
@@ -108,7 +146,7 @@ async def get_table():
         cur = conn.cursor()
 
         tables = {}
-        for table in ["users", "orders", "order_items", "returns"]:
+        for table in ["users", "orders", "order_items", "support_cases"]:
             query = f"select * from {table}"
             cur.execute(query)
             rows = cur.fetchall()
@@ -122,8 +160,9 @@ async def get_table():
             tables[table] = data
         return tables
             
-    except psycopg2.Error as e:
-        return {"Error": str(e)}
+    except psycopg2.Error:
+        logger.exception("reading tables failed")
+        raise HTTPException(status_code=500, detail="Could not read the tables.")
     finally:
         if conn:
             conn.close()
