@@ -53,3 +53,17 @@ def get_order_item(order_id):
         raise ValueError(f"order {order_id} has no item")
     item_id, product_id, item_price, product_name = row
     return {"item_id": item_id, "product_id": product_id, "product_name": product_name, "item_price": item_price}
+
+
+def get_section(section_id):
+    """Heading and text of one manual section, or None if it no longer exists."""
+    if section_id is None:
+        return None
+    conn = psycopg2.connect(os.getenv("DATABASE_URL"))
+    try:
+        with conn.cursor() as cur:
+            cur.execute("select heading, content from manual_sections where section_id = %s", (section_id,))
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    return {"section_id": section_id, "heading": row[0], "content": row[1]} if row else None
