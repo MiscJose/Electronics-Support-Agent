@@ -26,9 +26,10 @@ def find_order(order_id):
         else:
             order_id, order_date = result
             return {"order_id": order_id, "order_date": order_date}
-    except psycopg2.Error as e:
-        print(f"DB Error: {e}")
-        return None 
+    except psycopg2.DataError:
+        # The text is not a usable order id (for example a number too large for the column). That is "not found".
+        # Other database errors, such as an outage, are not caught: they must not look like a missing order.
+        return None
 
     finally:
         if cur:
