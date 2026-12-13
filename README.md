@@ -2,7 +2,7 @@
 
 A support agent for an electronics store. It looks up an order, troubleshoots with the product's manual and recommends an outcome. Code, or a manager, makes the decision. Built with **LangGraph, FastAPI, PostgreSQL with pgvector, an OpenAI model, React and TypeScript**.
 
-> **Status: in progress.** The agent runs end to end with a real model. Its accuracy has not been measured yet, and only the Bluetooth speaker, the noise-cancelling headphones and the smartwatch have manuals. The AWS deployment, demo video and screenshots further down belong to [version 1](#version-1-e-commerce-return-workflow).
+> **Status: in progress.** The agent runs end to end with a real model, with a manual for all six products. Its accuracy has not been measured yet. The AWS deployment, demo video and screenshots further down belong to [version 1](#version-1-e-commerce-return-workflow).
 
 ## What it does now
 
@@ -31,7 +31,7 @@ Manual sections are embedded and stored with pgvector, and a search returns the 
 
 - The citation check shows that a section was retrieved, not that it supports the recommendation.
 - The agent relies on what the customer says. A recommended return on an item of $300 or less, inside the window, is approved without a person looking.
-- Three of the six products have no manual yet, so their cases can only end as unsure.
+- A denial also gets no human review, and can follow the customer's first description with no follow-up question.
 
 ## Workflow graph
 
@@ -88,7 +88,7 @@ You need Docker, Node.js and an OpenAI API key. The chat is sent to OpenAI, so u
    docker compose run --rm backend python index_manuals.py
    ```
 
-   It prints an `index` line for the Bluetooth speaker (17 sections), the smartwatch (19) and the headphones (19), and skips the products that have no manual yet.
+   It prints an `index` line with the number of sections for each of the six products.
 
 4. Start the frontend, then open http://localhost:5173.
 
@@ -112,12 +112,11 @@ Type the order ID, then the problem. Refresh the page to start a new conversatio
 | 3 (smartwatch, $249) | A mall kiosk replaced my screen and now touch does not work. | Yes, it was an independent kiosk, not an authorized service center. Water lock is off and I restarted it. | Return denied: unauthorized repair |
 | 4 (earbuds, window closed) | I changed my mind and want to return these. | Nothing is wrong with them. | Unresolved: the window has closed |
 
-Each row gave this result in three runs with `gpt-6-luna`. These are examples, not a measure of accuracy: the model writes its own questions, and a run can differ. Orders 1 to 3 are 10 days old and 4 to 6 are 40 days old, counted from the day the database is created.
+Each row gave this result in three test runs with `gpt-6-luna`; in a later round, one run of the dropped speaker went to the manager instead. These are examples, not a measure of accuracy: the model writes its own questions, and a run can differ. Orders 1 to 3 are 10 days old and 4 to 6 are 40 days old, counted from the day the database is created.
 
 ## Next
 
 - An evaluation set that measures how often the recommendation is right, including wrong approvals and wrong denials.
-- Manuals for the other three products.
 - Tracing, automated tests and CI.
 
 ---
