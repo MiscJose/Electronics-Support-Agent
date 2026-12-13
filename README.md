@@ -1,21 +1,37 @@
 # Electronics Support Agent
 
-A stateful workflow for electronics support: it looks up an order, asks about the problem, applies the return rules in code and pauses for a manager when the rules say a person should decide. Built with **LangGraph, FastAPI, PostgreSQL, React and TypeScript**.
+A support agent for an electronics store. It looks up an order, troubleshoots with the product's manual and recommends an outcome. Code, or a manager, makes the decision. Built with **LangGraph, FastAPI, PostgreSQL with pgvector, an OpenAI model, React and TypeScript**.
 
-> **Status: in progress.** The troubleshooting step is currently a scripted stand-in that matches keywords; no language model is called yet. The AWS deployment, demo video and screenshots further down belong to [version 1](#version-1-e-commerce-return-workflow).
+> **Status: in progress.** The agent runs end to end with a real model. Its accuracy has not been measured yet, and only the Bluetooth speaker has a manual. The AWS deployment, demo video and screenshots further down belong to [version 1](#version-1-e-commerce-return-workflow).
 
 ## What it does now
 
 1. Asks for the order ID once. An unknown order ends the session.
 2. Loads the item, its price and the **30-day return window**, counted from the order date.
-3. Asks what the problem is. The stand-in turns the answer into a recommendation: resolved, return, deny (customer damage) or unsure.
-4. **Code makes the decision:**
+3. The agent asks what is wrong, searches that product's manual, suggests fixes and asks follow-up questions.
+4. It recommends one of four outcomes: resolved, return, deny (customer damage) or unsure.
+5. **Code checks the recommendation and makes the decision:**
    - A resolved problem closes the case.
    - Customer damage denies the return.
    - A recommended return is denied if the window has closed, approved if the item costs $300 or less, and sent to a manager if it costs more.
    - An unsure case goes to a manager while the window is open. After that it closes as unresolved, and the customer is told someone will follow up.
-5. A manager sees the customer's words, the recommendation and why the case was escalated, then approves the return, denies it, or chooses to follow up.
-6. Saves the case to PostgreSQL, keeping the recommendation and the final decision separate.
+6. A manager sees the customer's words, the recommendation, the cited manual section and why the case was escalated, then approves the return, denies it, or chooses to follow up.
+7. Saves the case to PostgreSQL, keeping the recommendation and the final decision separate.
+
+## The model proposes, code enforces
+
+- The model has three tools: `ask_customer`, `search_manual` and `submit_outcome`. It writes the search query; code chooses whose manual is searched.
+- A `resolved`, `return` or `deny` recommendation must cite a section that a search returned in this conversation, from this product's manual. A `deny` must also name the type of damage.
+- A call that fails these checks goes back to the model with the reason.
+- After 10 model calls without an accepted recommendation, or if the model or the search fails, the case becomes unsure.
+
+Manual sections are embedded and stored with pgvector, and a search returns the three closest. One manual would fit in a prompt; the search is here to practice the pattern.
+
+## Known limits
+
+- The citation check shows that a section was retrieved, not that it supports the recommendation.
+- The agent relies on what the customer says. A recommended return on an item of $300 or less, inside the window, is approved without a person looking.
+- Products without a manual can only end as unsure, so with the seeded data a return over $300 never reaches the manager.
 
 ## Workflow graph
 
@@ -25,10 +41,14 @@ flowchart TD
     OF -->|found| LC["load_context<br/>(item, price, return window)"]
     OF -->|not found| ES[end_session]
     ES --> E([End])
-    LC --> SA["support_agent<br/>(scripted stand-in for now)"]
+    LC --> SA["support_agent<br/>(one model call)"]
     SA -->|question| AC["ask_customer<br/>(waits for the answer)"]
     AC --> SA
-    SA -->|recommendation| OG["outcome_gate<br/>(code decides)"]
+    SA -->|search| SM["search_manual<br/>(this product's manual)"]
+    SM --> SA
+    SA -->|rejected call| SA
+    SA -->|recommendation or unsure| OG["outcome_gate<br/>(code decides)"]
+    SM -->|search failed| OG
     OG -->|decided| FS["finalize_support<br/>(saves the case, messages the customer)"]
     OG -->|manager needed| MR["manager_review<br/>(approve, deny or follow up)"]
     MR --> FS
@@ -39,14 +59,38 @@ Every pause for the customer or the manager is saved to PostgreSQL and resumed b
 
 ## Getting started
 
-1. Create a `.env` file as shown in step 1 of [Run it locally](#run-it-locally).
-2. Start the database and backend. If you ran version 1 before, first run `docker compose down -v`, which erases the old local data.
+You need Docker, Node.js and an OpenAI API key. The chat is sent to OpenAI, so use made-up details.
+
+1. Create a `.env` file in the repository root:
+
+   ```
+   POSTGRES_USER=admin
+   POSTGRES_PASSWORD=choose-a-password
+   POSTGRES_DB=ecommerce_db
+   POSTGRES_PORT=5432
+   MAIN_PORT=8000
+   RESET_SECRET=choose-a-secret
+   OPENAI_API_KEY=your-openai-key
+   LLM_MODEL=gpt-6-luna
+   ```
+
+   Your key needs access to that model and to `text-embedding-3-small`.
+
+2. Start the database and backend. If you ran an earlier version, first run `docker compose down -v`, which erases the old local data.
 
    ```
    docker compose up --build
    ```
 
-3. In a second terminal, start the frontend, then open http://localhost:5173.
+3. In a second terminal, index the manual. Run this again after any `docker compose down -v`.
+
+   ```
+   docker compose run --rm backend python index_manuals.py
+   ```
+
+   It prints `index  Bluetooth speaker: 17 sections` and skips the products that have no manual yet.
+
+4. Start the frontend, then open http://localhost:5173.
 
    ```
    cd frontend
@@ -54,22 +98,25 @@ Every pause for the customer or the manager is saved to PostgreSQL and resumed b
    npm run dev
    ```
 
+### Try it
+
 Type the order ID, then the problem. Refresh the page to start a new conversation.
 
-| Order | Product | Price | Order age | Type this problem | Expected result |
-|---|---|---|---|---|---|
-| 1 | Bluetooth speaker | $129 | 10 days | it stopped after light rain | Resolved |
-| 1 | Bluetooth speaker | $129 | 10 days | I dropped it | Return denied: physical damage |
-| 1 | Bluetooth speaker | $129 | 10 days | it is dead | Return approved |
-| 2 | Noise-cancelling headphones | $349 | 10 days | it is dead | Manager decides |
-| 4 | Wireless earbuds | $89 | 40 days | it is dead | Return denied: window closed |
+| Order | Type this problem | If it asks more | Result |
+|---|---|---|---|
+| 1 (speaker, $129) | It got a bit wet in light rain with the port cover closed. It works fine. Is that a problem? | Yes, that answers my question, thanks. | Resolved |
+| 1 | It will not turn on. I never dropped it, got it wet or opened it. I tried another cable and adapter and held power for 10 seconds. | I did all of that, including leaving it plugged in for 30 minutes with a clean dry port. Still no light. No drops, no water, never opened. | Return approved |
+| 1 | I dropped it off a table and now it will not turn on. | Yes, it fell about a meter onto a hard floor and stopped working right after. I tried another charger, nothing. | Return denied: physical damage |
+| 1 | It works fine, I just changed my mind and want to return it. | Nothing is wrong with it. I only want to return it. | Manager decides |
+| 4 (earbuds, window closed) | I changed my mind and want to return these. | Nothing is wrong with them. | Unresolved: the window has closed |
 
-Order ages are counted from the day the database is created.
+Each row gave this result in three runs with `gpt-6-luna`. These are examples, not a measure of accuracy: the model writes its own questions, and a run can differ. Orders 1 to 3 are 10 days old and 4 to 6 are 40 days old, counted from the day the database is created.
 
 ## Next
 
-- Replace the stand-in with a language model that searches the product manual, asks follow-up questions and returns a validated recommendation, with a step limit.
-- An evaluation set, tracing, automated tests and CI.
+- An evaluation set that measures how often the recommendation is right, including wrong approvals and wrong denials.
+- Manuals for the other five products.
+- Tracing, automated tests and CI.
 
 ---
 
