@@ -82,15 +82,13 @@ You need Docker, Node.js and an OpenAI API key. The chat is sent to OpenAI, so u
    docker compose up --build
    ```
 
-3. In a second terminal, index the manuals. Run this again after any `docker compose down -v`, or when a manual changes.
+   On a new database the backend indexes the product manuals as it starts, and logs an `index` line for each of the six products. If you edit a manual later, re-index it:
 
    ```
-   docker compose run --rm backend python index_manuals.py
+   docker compose run --build --rm backend python index_manuals.py
    ```
 
-   It prints an `index` line with the number of sections for each of the six products.
-
-4. Start the frontend, then open http://localhost:5173.
+3. In a second terminal, start the frontend, then open http://localhost:5173.
 
    ```
    cd frontend

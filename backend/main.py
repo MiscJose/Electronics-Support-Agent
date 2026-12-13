@@ -1,4 +1,5 @@
 # Standard library
+import asyncio
 import hmac
 import logging
 import os
@@ -19,6 +20,7 @@ from langgraph.types import Command
 from graph.state import default_support_state
 from graph.build_graph import builder
 from graph.visible_messages import visible_messages
+import index_manuals
 
 load_dotenv()
 
@@ -66,6 +68,12 @@ async def lifespan(app: FastAPI):
     async with AsyncPostgresSaver.from_conn_string(db_uri) as checkpointer:
         await checkpointer.setup()
         app.state.graph = builder.compile(checkpointer=checkpointer)
+        # A fresh database has no manual sections. Fill them in here, so no extra command is needed.
+        try:
+            await asyncio.to_thread(index_manuals.main, only_missing=True)
+        except Exception:
+            # Start anyway. Until the next start, cases for the missing products end as unsure.
+            logger.exception("indexing the manuals failed")
         yield
 
 app = FastAPI(lifespan=lifespan)
