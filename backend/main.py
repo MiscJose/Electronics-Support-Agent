@@ -18,13 +18,11 @@ from langgraph.types import Command
 # Local
 from graph.state import default_support_state
 from graph.build_graph import builder
+from graph.visible_messages import visible_messages
 
 load_dotenv()
 
 logger = logging.getLogger(__name__)
-
-# Only messages tagged with one of these channels reach the UI: tool calls and manual text stay inside.
-VISIBLE_CHANNELS = {"customer", "manager"}
 
 
 class ResumeRequest(BaseModel):
@@ -49,12 +47,7 @@ def build_response(thread_id, result):
         # The last message can be the tool call that asked this question. The pending question replaces it, so it shows once.
         if messages and isinstance(messages[-1], AIMessage) and messages[-1].tool_calls:
             messages = messages[:-1]
-    visible = [
-        {"type": m.type, "content": m.content, "channel": m.additional_kwargs["channel"]}
-        for m in messages
-        if m.additional_kwargs.get("channel") in VISIBLE_CHANNELS
-    ]
-    return {"thread_id": thread_id, "messages": visible, "pending": pending, "complete": pending is None}
+    return {"thread_id": thread_id, "messages": visible_messages(messages), "pending": pending, "complete": pending is None}
 
 
 async def run_graph(graph, graph_input, thread_id):

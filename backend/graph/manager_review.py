@@ -4,6 +4,7 @@ from langgraph.types import interrupt
 from config import MANAGER_PRICE_THRESHOLD
 from helper import get_section
 from .state import SupportState
+from .visible_messages import visible_messages
 
 # choice value -> (final_outcome, label shown to the manager)
 CHOICES = {
@@ -20,12 +21,12 @@ def escalation_reason(agent_outcome, item_price):
    raise ValueError(f"agent_outcome {agent_outcome!r} should not reach manager_review")
 
 def transcript(messages):
-   """The customer-facing conversation, in order. Tool calls and manual text are left out."""
-   lines = []
-   for m in messages:
-      if m.additional_kwargs.get("channel") == "customer":
-         lines.append({"speaker": "agent" if isinstance(m, AIMessage) else "customer", "text": m.content})
-   return lines
+   """The customer-facing conversation, in order. Manual text and the model's internal data are left out."""
+   return [
+      {"speaker": "agent" if m["type"] == "ai" else "customer", "text": m["content"]}
+      for m in visible_messages(messages)
+      if m["channel"] == "customer"
+   ]
 
 def build_review(state, section):
    case = {
