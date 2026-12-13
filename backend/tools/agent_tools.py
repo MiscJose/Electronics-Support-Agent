@@ -59,6 +59,16 @@ class Rejected(Exception):
     """A tool call the model has to fix. The message is written for the model."""
 
 
+def reply(call, text):
+    """A tool result that holds no manual text: a confirmation, or what was wrong with the call."""
+    return ToolMessage(text, tool_call_id=call["id"], name=call["name"])
+
+
+def unsure(cause):
+    """The state fields of an unsure recommendation. The cause is stored in evidence."""
+    return {"agent_outcome": "unsure", "evidence": cause, "cited_section_id": None, "deny_category": None}
+
+
 def parse_args(schema, args):
     try:
         return schema.model_validate(args)
@@ -98,8 +108,7 @@ def check_outcome(args, messages, product_id):
     submitted = parse_args(SubmitOutcome, args)
     if submitted.outcome == "unsure":
         # Nothing rests on a citation here, so none is stored. The cause goes in evidence.
-        return {"agent_outcome": "unsure", "evidence": submitted.cause,
-                "cited_section_id": None, "deny_category": None}
+        return unsure(submitted.cause)
 
     section_id = submitted.cited_section_id
     if section_id not in retrieved_section_ids(messages):
