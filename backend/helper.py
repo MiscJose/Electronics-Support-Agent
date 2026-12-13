@@ -68,3 +68,17 @@ def get_section(section_id):
     finally:
         conn.close()
     return {"section_id": section_id, "heading": row[0], "content": row[1]} if row else None
+
+
+def section_in_manual(section_id, product_id):
+    """True if the section exists and is part of this product's manual."""
+    conn = psycopg2.connect(os.getenv("DATABASE_URL"))
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "select 1 from manual_sections where section_id = %s and product_id = %s",
+                (section_id, product_id),
+            )
+            return cur.fetchone() is not None
+    finally:
+        conn.close()
