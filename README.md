@@ -1,4 +1,4 @@
-# E-Commerce Electronics Support Workflow
+# Electronics Support Agent
 
 A stateful workflow for electronics support: it looks up an order, asks about the problem, applies the return rules in code and pauses for a manager when the rules say a person should decide. Built with **LangGraph, FastAPI, PostgreSQL, React and TypeScript**.
 
