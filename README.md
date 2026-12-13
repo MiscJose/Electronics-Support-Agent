@@ -1,4 +1,81 @@
-# E-Commerce Return Agent
+# E-Commerce Electronics Support Workflow
+
+A stateful workflow for electronics support: it looks up an order, asks about the problem, applies the return rules in code and pauses for a manager when the rules say a person should decide. Built with **LangGraph, FastAPI, PostgreSQL, React and TypeScript**.
+
+> **Status: in progress.** The troubleshooting step is currently a scripted stand-in that matches keywords; no language model is called yet. The AWS deployment, demo video and screenshots further down belong to [version 1](#version-1-e-commerce-return-workflow).
+
+## What it does now
+
+1. Asks for the order ID once. An unknown order ends the session.
+2. Loads the item, its price and the **30-day return window**, counted from the order date.
+3. Asks what the problem is. The stand-in turns the answer into a recommendation: resolved, return, deny (customer damage) or unsure.
+4. **Code makes the decision:**
+   - A resolved problem closes the case.
+   - Customer damage denies the return.
+   - A recommended return is denied if the window has closed, approved if the item costs $300 or less, and sent to a manager if it costs more.
+   - An unsure case goes to a manager while the window is open. After that it closes as unresolved, and the customer is told someone will follow up.
+5. A manager sees the customer's words, the recommendation and why the case was escalated, then approves the return, denies it, or chooses to follow up.
+6. Saves the case to PostgreSQL, keeping the recommendation and the final decision separate.
+
+## Workflow graph
+
+```mermaid
+flowchart TD
+    S([Start]) --> OF["order_finder<br/>(asks for the order ID)"]
+    OF -->|found| LC["load_context<br/>(item, price, return window)"]
+    OF -->|not found| ES[end_session]
+    ES --> E([End])
+    LC --> SA["support_agent<br/>(scripted stand-in for now)"]
+    SA -->|question| AC["ask_customer<br/>(waits for the answer)"]
+    AC --> SA
+    SA -->|recommendation| OG["outcome_gate<br/>(code decides)"]
+    OG -->|decided| FS["finalize_support<br/>(saves the case, messages the customer)"]
+    OG -->|manager needed| MR["manager_review<br/>(approve, deny or follow up)"]
+    MR --> FS
+    FS --> E
+```
+
+Every pause for the customer or the manager is saved to PostgreSQL and resumed by the next API call.
+
+## Getting started
+
+1. Create a `.env` file as shown in step 1 of [Run it locally](#run-it-locally).
+2. Start the database and backend. If you ran version 1 before, first run `docker compose down -v`, which erases the old local data.
+
+   ```
+   docker compose up --build
+   ```
+
+3. In a second terminal, start the frontend, then open http://localhost:5173.
+
+   ```
+   cd frontend
+   npm install
+   npm run dev
+   ```
+
+Type the order ID, then the problem. Refresh the page to start a new conversation.
+
+| Order | Product | Price | Order age | Type this problem | Expected result |
+|---|---|---|---|---|---|
+| 1 | Bluetooth speaker | $129 | 10 days | it stopped after light rain | Resolved |
+| 1 | Bluetooth speaker | $129 | 10 days | I dropped it | Return denied: physical damage |
+| 1 | Bluetooth speaker | $129 | 10 days | it is dead | Return approved |
+| 2 | Noise-cancelling headphones | $349 | 10 days | it is dead | Manager decides |
+| 4 | Wireless earbuds | $89 | 40 days | it is dead | Return denied: window closed |
+
+Order ages are counted from the day the database is created.
+
+## Next
+
+- Replace the stand-in with a language model that searches the product manual, asks follow-up questions and returns a validated recommendation, with a step limit.
+- An evaluation set, tracing, automated tests and CI.
+
+---
+
+# Version 1: E-Commerce Return Workflow
+
+Everything below describes version 1. Its code is at the tag `v1-return-workflow` (`git checkout v1-return-workflow`).
 
 A stateful AI workflow that walks a customer through an e-commerce return, applies business rules (return windows, VIP status, dollar thresholds), uses an LLM to classify the customer's free-text reason, and pauses for human manager approval on high-value returns. Built with **LangGraph, FastAPI, PostgreSQL, React and TypeScript**, and deployed on **AWS** (ECS Fargate, RDS, ECR, S3 + CloudFront).
 
@@ -7,7 +84,7 @@ The backend is kept offline between demos to avoid paying for idle infrastructur
 
 ## Demo
 
-![Demo of the return agent](docs/demo.gif)
+![Demo of the return workflow](docs/demo.gif)
 
 [▶ Watch the full demo video](https://youtu.be/-e05KG7Jw30)
 
@@ -35,7 +112,7 @@ flowchart LR
     API -->|classify reason| LLM[OpenAI API]
 ```
 
-### The agent graph
+### The workflow graph
 
 ```mermaid
 flowchart TD
@@ -57,7 +134,7 @@ The graph pauses (`interrupt`) at three points: the order ID question, the retur
 
 | Layer | Technology |
 |---|---|
-| Agent orchestration | LangGraph (`StateGraph`, conditional routing, interrupts) |
+| Workflow orchestration | LangGraph (`StateGraph`, conditional routing, interrupts) |
 | LLM | OpenAI model through LangChain, with structured output; model name set by environment variable |
 | Backend | Python, FastAPI, Uvicorn, Docker |
 | Database | PostgreSQL (business tables and LangGraph checkpoints), `psycopg` / `psycopg2` |
