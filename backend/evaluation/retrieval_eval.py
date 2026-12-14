@@ -1,13 +1,19 @@
 """Retrieval hit-rate check: does a correct manual section land in the top 3?
 
-Run:  docker compose run --rm backend python -m evaluation.retrieval_eval
+Run:  docker compose run --build --rm backend python -m evaluation.retrieval_eval
 
-A case with an empty "acceptable" list has no correct section. It is printed for
-inspection and left out of the hit rate. Errors are counted separately from misses.
+Two scores:
+- any:  at least one acceptable section is in the top 3.
+- all needed: for cases that need two facts ("needed" lists groups of sections), every group has a
+  section in the top 3.
+
+A case with an empty "acceptable" list has no correct section. It is printed for inspection and left
+out of the scores. Errors are counted separately from misses.
 """
 import json
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 
 import psycopg2
@@ -37,23 +43,28 @@ def load_catalog():
     return catalog
 
 
-def main():
-    cases = json.loads(CASES_FILE.read_text(encoding="utf-8"))
-    catalog = load_catalog()
-
+def check_labels(cases, catalog):
     # A mistyped label would silently count as a miss, so check labels first.
     for case in cases:
         if case["product"] not in catalog:
             sys.exit(f"case {case['id']}: unknown product {case['product']!r}")
-        unknown = set(case["acceptable"]) - catalog[case["product"]][1]
+        labels = set(case["acceptable"]).union(*case.get("needed", []))
+        unknown = labels - catalog[case["product"]][1]
         if unknown:
             sys.exit(f"case {case['id']}: headings not indexed for {case['product']}: {sorted(unknown)}")
 
-    hits = misses = errors = no_answer = 0
+
+def main():
+    cases = json.loads(CASES_FILE.read_text(encoding="utf-8"))
+    catalog = load_catalog()
+    check_labels(cases, catalog)
+
+    total, hits = Counter(), Counter()  # per product, for the "any" score
+    needed_total = needed_hits = errors = no_answer = 0
     for case in cases:
-        product_id = catalog[case["product"]][0]
+        product = case["product"]
         try:
-            got = [r["heading"] for r in search_manual(case["question"], product_id)]
+            got = [r["heading"] for r in search_manual(case["question"], catalog[product][0])]
         except Exception as e:  # an API or DB failure is not a retrieval miss
             errors += 1
             print(f"ERROR  #{case['id']} {case['question']}")
@@ -63,23 +74,31 @@ def main():
         if not case["acceptable"]:
             status = "n/a"
             no_answer += 1
-        elif any(h in case["acceptable"] for h in got):
-            status = "HIT"
-            hits += 1
         else:
-            status = "MISS"
-            misses += 1
+            total[product] += 1
+            found = any(h in case["acceptable"] for h in got)
+            hits[product] += found
+            status = "HIT" if found else "MISS"
+        if "needed" in case:
+            needed_total += 1
+            complete = all(any(h in got for h in group) for group in case["needed"])
+            needed_hits += complete
+            if not complete and status == "HIT":
+                status = "PART"
 
-        print(f"{status:<6} #{case['id']} {case['question']}")
+        print(f"{status:<6} #{case['id']} [{product}] {case['question']}")
         print(f"       top 3: {got}")
-        if case["acceptable"]:
-            print(f"       wanted any of: {case['acceptable']}")
+        if status in ("MISS", "PART"):
+            print(f"       wanted: {case.get('needed') or case['acceptable']}")
 
-    answerable = hits + misses
-    rate = f"{hits / answerable:.0%}" if answerable else "n/a"
     print()
-    print(f"Hit rate: {hits}/{answerable} ({rate}). Misses: {misses}. Errors: {errors} (not counted as misses).")
-    print(f"No-answer questions shown for inspection only: {no_answer}.")
+    for product in sorted(total):
+        print(f"{product:<30} {hits[product]}/{total[product]}")
+    answerable, found = sum(total.values()), sum(hits.values())
+    rate = f"{found / answerable:.0%}" if answerable else "n/a"
+    print(f"\nAny acceptable section in the top 3: {found}/{answerable} ({rate}).")
+    print(f"All needed sections in the top 3:    {needed_hits}/{needed_total}.")
+    print(f"Errors: {errors} (not counted as misses). No-answer questions, for inspection only: {no_answer}.")
     if errors:
         sys.exit(1)
 
