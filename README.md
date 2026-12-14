@@ -268,12 +268,3 @@ backend/     FastAPI app, LangGraph graph (backend/graph), database schema and s
 frontend/    React + TypeScript + Vite app (chat panels and live database tables)
 docker-compose.yml
 ```
-
-## Future enhancements
-
-- Evaluation set and tracing for the classification step, to measure accuracy over time
-- Let model output influence routing (for example, escalating unclear reasons to a manager)
-- Retrieval over the return policy for more nuanced decisions
-- A separate, authenticated manager interface instead of the shared demo chat
-- Itemized returns and prevention of repeat returns for the same order
-- Standard HTTP error codes, automated tests, and infrastructure-as-code with CI/CD
