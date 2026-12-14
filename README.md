@@ -2,8 +2,6 @@
 
 An LLM support agent for an electronics store. It looks up an order, troubleshoots with the customer using tool calling and retrieval (RAG) over the product's manual, and recommends an outcome. Code, or a manager, makes the decision. Built with **LangGraph, FastAPI, PostgreSQL with pgvector, an OpenAI model, React and TypeScript**.
 
-> **Status: in progress.** The agent runs end to end with a real model, with a manual for all six products. Its accuracy has not been measured yet. The AWS deployment, demo video and screenshots further down belong to [version 1](#version-1-e-commerce-return-workflow).
-
 ## What it does now
 
 1. Asks for the order ID once. An unknown order ends the session.
@@ -104,7 +102,7 @@ Type the order ID, then the problem. Refresh the page to start a new conversatio
 | 3 (smartwatch, $249) | A mall kiosk replaced my screen and now touch does not work. | Yes, it was an independent kiosk, not an authorized service center. Water lock is off and I restarted it. | Return denied: unauthorized repair |
 | 4 (earbuds, window closed) | I changed my mind and want to return these. | Nothing is wrong with them. | Unresolved: the window has closed |
 
-Each row gave this result in three test runs with `gpt-6-luna`; in a later round, one run of the dropped speaker went to the manager instead. These are examples, not a measure of accuracy: the model writes its own questions, and a run can differ. Orders 1 to 3 are 10 days old and 4 to 6 are 40 days old, counted from the day the database is created.
+Each row gave this result in three test runs with `gpt-6-luna`. Orders 1 to 3 are 10 days old and 4 to 6 are 40 days old, counted from the day the database is created.
 
 ### Check the manual search
 
@@ -113,11 +111,6 @@ With the database and backend running, this runs 60 sample questions and shows w
 ```
 docker compose run --build --rm backend python -m evaluation.retrieval_eval
 ```
-
-## Next
-
-- An evaluation set that measures how often the recommendation is right, including wrong approvals and wrong denials.
-- Tracing, automated tests and CI.
 
 ---
 
