@@ -25,13 +25,7 @@ A support agent for an electronics store. It looks up an order, troubleshoots wi
 - A call that fails these checks goes back to the model with the reason.
 - After 10 model calls without an accepted recommendation, or if the model or the search fails, the case becomes unsure.
 
-Manual sections are embedded and stored with pgvector, and a search returns the three closest. One manual would fit in a prompt; the search is here to practice the pattern.
-
-## Known limits
-
-- The citation check shows that a section was retrieved, not that it supports the recommendation.
-- The agent relies on what the customer says. A recommended return on an item of $300 or less, inside the window, is approved without a person looking.
-- A denial also gets no human review, and can follow the customer's first description with no follow-up question.
+**Retrieval (RAG):** each manual is split by section, embedded and stored with pgvector. When the agent searches, code returns the three closest sections from the manual of the customer's product, and the agent troubleshoots and cites from them. One manual would fit in a prompt; retrieval is here to practice the pattern.
 
 ## Workflow graph
 
