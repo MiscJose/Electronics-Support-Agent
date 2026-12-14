@@ -102,7 +102,7 @@ Type the order ID, then the problem. Refresh the page to start a new conversatio
 | 3 (smartwatch, $249) | A mall kiosk replaced my screen and now touch does not work. | Yes, it was an independent kiosk, not an authorized service center. Water lock is off and I restarted it. | Return denied: unauthorized repair |
 | 4 (earbuds, window closed) | I changed my mind and want to return these. | Nothing is wrong with them. | Unresolved: the window has closed |
 
-Each row gave this result in three test runs with `gpt-6-luna`. Orders 1 to 3 are 10 days old and 4 to 6 are 40 days old, counted from the day the database is created.
+Orders 1 to 3 are 10 days old and 4 to 6 are 40 days old, counted from the day the database is created.
 
 ### Check the manual search
 
